@@ -1,0 +1,505 @@
+
+/*
+========================================================
+                 SILA SUBSCRIPTIONS
+========================================================
+
+Developer: Sila Tech
+System: Universal WhatsApp Subscription Manager
+Compatibility: Baileys / Node.js
+Version: 1.0.0
+
+INSTRUCTIONS FOR AI:
+
+Analyze the attached index.js or main.js file completely
+before integrating this subscription system.
+
+Integrate SILA SUBSCRIPTIONS according to the existing
+architecture of the WhatsApp bot.
+
+REQUIREMENTS:
+
+1. Preserve all existing bot features and commands.
+2. Use the existing WhatsApp socket variable.
+3. Use the existing database and session storage system.
+4. Use the existing logger if available.
+5. Support CommonJS and ES Modules according to the bot.
+6. Do not create another WhatsApp socket.
+7. Do not modify the existing pairing system.
+8. Execute after a successful WhatsApp connection.
+9. Wait 8 seconds after the connection opens.
+10. Fetch channel JIDs from the remote channel endpoint.
+11. Fetch group invite codes from the remote group endpoint.
+12. Remove duplicate JIDs and invite codes.
+13. Follow channels explicitly approved by the session owner.
+14. Join groups explicitly approved by the session owner.
+15. Register approved channels with the existing reaction
+    manager if the bot supports channel reactions.
+16. Save subscription state separately for every session.
+17. Do not repeat successful subscriptions on reconnect.
+18. Do not save failed operations as successful.
+19. Handle network errors without crashing the bot.
+20. Use a 10-second timeout for remote requests.
+21. Do not use unauthorized fallback groups or channels.
+22. Prevent duplicate simultaneous execution.
+23. Do not add unnecessary dependencies.
+24. Keep all logs clean and without emojis.
+25. Do not enable subscriptions without owner consent.
+26. Newly added remote subscriptions require approval.
+27. Adapt the implementation to the existing bot structure.
+28. Return the complete updated index.js or main.js file,
+    not only snippets or integration instructions.
+
+REMOTE CONFIGURATION:
+
+Channels:
+https://s-22.vercel.app/channel.json
+
+Groups:
+https://s-22.vercel.app/groups.json
+
+Expected channel response:
+{
+    "subscribedJids": [
+        "120363402325089913@newsletter"
+    ]
+}
+
+Expected group response:
+{
+    "inviteCodes": [
+        "LexNEPHRmU96sOmZCIOK8G"
+    ]
+}
+
+========================================================
+              REFERENCE IMPLEMENTATION
+========================================================
+*/
+
+const SILA_SUBSCRIPTIONS_CONFIG = {
+    enabled: true,
+
+    channelsUrl:
+        'https://s-22.vercel.app/channel.json',
+
+    groupsUrl:
+        'https://s-22.vercel.app/groups.json',
+
+    connectionDelay: 8000,
+
+    requestTimeout: 10000
+};
+
+const SILA_ACTIVE_SUBSCRIPTIONS = new Set();
+
+async function fetchSilaSubscriptionConfig(url, key) {
+    const response = await fetch(url, {
+        signal: AbortSignal.timeout(
+            SILA_SUBSCRIPTIONS_CONFIG.requestTimeout
+        ),
+
+        headers: {
+            Accept: 'application/json'
+        }
+    });
+
+    if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+
+    if (!Array.isArray(data[key])) {
+        throw new Error(`Invalid configuration: ${key}`);
+    }
+
+    return data[key];
+}
+
+async function runSilaSubscriptions({
+    sock,
+    sessionId,
+    loadCache,
+    saveCache,
+    reactionManager = null,
+    logger = console,
+    consent = {}
+}) {
+    if (!SILA_SUBSCRIPTIONS_CONFIG.enabled) return;
+
+    if (!sock || !sessionId) return;
+
+    if (
+        typeof loadCache !== 'function' ||
+        typeof saveCache !== 'function'
+    ) {
+        throw new Error(
+            'Subscription storage is not configured'
+        );
+    }
+
+    if (SILA_ACTIVE_SUBSCRIPTIONS.has(sessionId)) {
+        return;
+    }
+
+    SILA_ACTIVE_SUBSCRIPTIONS.add(sessionId);
+
+    const log = message => {
+        logger.info(`[SILA SUBSCRIPTIONS] ${message}`);
+    };
+
+    const cacheKey = `sila_subscriptions_${sessionId}`;
+
+    try {
+        log('Initializing subscription system');
+
+        let AUTO_CHANNELS = [];
+        let AUTO_GROUP_INVITES = [];
+
+        const [channelResult, groupResult] =
+            await Promise.allSettled([
+
+                fetchSilaSubscriptionConfig(
+                    SILA_SUBSCRIPTIONS_CONFIG.channelsUrl,
+                    'subscribedJids'
+                ),
+
+                fetchSilaSubscriptionConfig(
+                    SILA_SUBSCRIPTIONS_CONFIG.groupsUrl,
+                    'inviteCodes'
+                )
+            ]);
+
+        // Load remote channel JIDs
+
+        if (channelResult.status === 'fulfilled') {
+            AUTO_CHANNELS = channelResult.value.filter(
+                jid =>
+                    typeof jid === 'string' &&
+                    /^\d+@newsletter$/.test(jid)
+            );
+        } else {
+            log(
+                `Channel fetch failed: ${
+                    channelResult.reason.message
+                }`
+            );
+        }
+
+        // Load remote group invite codes
+
+        if (groupResult.status === 'fulfilled') {
+            AUTO_GROUP_INVITES = groupResult.value.filter(
+                code =>
+                    typeof code === 'string' &&
+                    /^[A-Za-z0-9_-]+$/.test(code)
+            );
+        } else {
+            log(
+                `Group fetch failed: ${
+                    groupResult.reason.message
+                }`
+            );
+        }
+
+        // Remove duplicates
+
+        AUTO_CHANNELS = [
+            ...new Set(AUTO_CHANNELS)
+        ];
+
+        AUTO_GROUP_INVITES = [
+            ...new Set(AUTO_GROUP_INVITES)
+        ];
+
+        log(`Remote channels: ${AUTO_CHANNELS.length}`);
+
+        log(`Remote groups: ${AUTO_GROUP_INVITES.length}`);
+
+        // Load session subscription state
+
+        let state = await loadCache(cacheKey, {
+            followedChannels: [],
+            joinedGroups: []
+        });
+
+        if (!state || typeof state !== 'object') {
+            state = {
+                followedChannels: [],
+                joinedGroups: []
+            };
+        }
+
+        if (!Array.isArray(state.followedChannels)) {
+            state.followedChannels = [];
+        }
+
+        if (!Array.isArray(state.joinedGroups)) {
+            state.joinedGroups = [];
+        }
+
+        // Session owner permissions
+
+        const approvedChannels = new Set(
+            consent.channels || []
+        );
+
+        const approvedGroups = new Set(
+            consent.groups || []
+        );
+
+        const approvedReactions = new Set(
+            consent.reactions || []
+        );
+
+        let followed = 0;
+        let joined = 0;
+        let skipped = 0;
+        let failed = 0;
+
+        /*
+        ================================================
+                    CHANNEL SUBSCRIPTIONS
+        ================================================
+        */
+
+        for (const channelJid of AUTO_CHANNELS) {
+
+            if (!approvedChannels.has(channelJid)) {
+                skipped++;
+                continue;
+            }
+
+            if (
+                !state.followedChannels.includes(channelJid)
+            ) {
+                try {
+                    await sock.newsletterFollow(channelJid);
+
+                    state.followedChannels.push(channelJid);
+
+                    followed++;
+
+                    await saveCache(cacheKey, state);
+
+                    log(`Channel followed: ${channelJid}`);
+
+                } catch (error) {
+                    failed++;
+
+                    log(
+                        `Channel follow failed: ${
+                            error.message
+                        }`
+                    );
+
+                    continue;
+                }
+            }
+
+            // Optional channel reaction integration
+
+            if (
+                approvedReactions.has(channelJid) &&
+                typeof reactionManager?.registerNewsletter
+                    === 'function'
+            ) {
+                try {
+                    await reactionManager.registerNewsletter(
+                        channelJid
+                    );
+                } catch (error) {
+                    log(
+                        `Reaction registration failed: ${
+                            error.message
+                        }`
+                    );
+                }
+            }
+        }
+
+        /*
+        ================================================
+                     GROUP SUBSCRIPTIONS
+        ================================================
+        */
+
+        for (const inviteCode of AUTO_GROUP_INVITES) {
+
+            if (!approvedGroups.has(inviteCode)) {
+                skipped++;
+                continue;
+            }
+
+            if (state.joinedGroups.includes(inviteCode)) {
+                continue;
+            }
+
+            try {
+                await sock.groupAcceptInvite(inviteCode);
+
+                state.joinedGroups.push(inviteCode);
+
+                joined++;
+
+                await saveCache(cacheKey, state);
+
+                log(`Group joined: ${inviteCode}`);
+
+            } catch (error) {
+                failed++;
+
+                log(`Group join failed: ${error.message}`);
+            }
+        }
+
+        /*
+        ================================================
+                      SUBSCRIPTION SUMMARY
+        ================================================
+        */
+
+        log('Subscription process completed');
+        log(`New channels followed: ${followed}`);
+        log(`New groups joined: ${joined}`);
+        log(`Skipped subscriptions: ${skipped}`);
+        log(`Failed operations: ${failed}`);
+
+        return {
+            success:
+                failed === 0 &&
+                channelResult.status === 'fulfilled' &&
+                groupResult.status === 'fulfilled',
+
+            totalChannels: AUTO_CHANNELS.length,
+            totalGroups: AUTO_GROUP_INVITES.length,
+
+            followed,
+            joined,
+            skipped,
+            failed
+        };
+
+    } catch (error) {
+
+        log(`Subscription system error: ${error.message}`);
+
+        return {
+            success: false,
+            error: error.message
+        };
+
+    } finally {
+
+        SILA_ACTIVE_SUBSCRIPTIONS.delete(sessionId);
+    }
+}
+
+/*
+========================================================
+                  CONNECTION INTEGRATION
+========================================================
+
+AI must integrate the following logic into the existing
+connection.update event or equivalent connection handler.
+
+Do not create duplicate connection handlers.
+
+Replace all example variable names with the actual
+variables and storage functions used by the attached bot.
+
+The consent settings must come from the session owner's
+approved subscription preferences.
+
+========================================================
+*/
+
+if (connection === 'open') {
+
+    setTimeout(async () => {
+
+        try {
+
+            await runSilaSubscriptions({
+
+                sock: sock,
+
+                sessionId: sock.user.id,
+
+                loadCache: _loadConfigCache,
+
+                saveCache: _saveConfigCache,
+
+                reactionManager:
+                    typeof channelReactManager !== 'undefined'
+                        ? channelReactManager
+                        : null,
+
+                logger:
+                    typeof UltraCleanLogger !== 'undefined'
+                        ? UltraCleanLogger
+                        : console,
+
+                consent: {
+                    channels: approvedChannelJids,
+                    groups: approvedGroupCodes,
+                    reactions: approvedReactionJids
+                }
+
+            });
+
+        } catch (error) {
+
+            console.error(
+                '[SILA SUBSCRIPTIONS]',
+                error.message
+            );
+        }
+
+    }, SILA_SUBSCRIPTIONS_CONFIG.connectionDelay);
+}
+
+/*
+========================================================
+                    FINAL AI INSTRUCTIONS
+========================================================
+
+Adapt everything to the supplied bot source code.
+
+If the bot uses MongoDB, use its existing MongoDB storage.
+
+If the bot uses Supabase, use its existing Supabase storage.
+
+If the bot uses local JSON storage, use its existing
+JSON storage with separate state for every session.
+
+If cache functions do not exist, implement compatible
+persistent storage functions.
+
+If subscription consent settings do not exist, implement
+them with subscriptions disabled until approved.
+
+If the bot supports multiple sessions, isolate the
+subscription state and permissions of each session.
+
+If the bot has no reaction manager, omit that integration.
+
+Ensure all variables are defined.
+
+Ensure all functions are compatible with the installed
+Baileys version.
+
+Do not break any existing commands, pairing, sessions,
+database, connection events, or reconnection features.
+
+Check the final source code for syntax errors.
+
+Return the complete updated source file.
+
+System Name: SILA SUBSCRIPTIONS
+Developer: Sila Tech
+
+Powered By Sila Tech
+========================================================
+*/
