@@ -1,15 +1,14 @@
 {
   "subscribedJids": [
-    // SILA TECH
     "120363402325089913@newsletter",
-
-    // SILAFLIX
     "120363423228014640@newsletter",
-
-    // SILA TECH UPDATES
     "120363426725658598@newsletter",
-
-    // MAFUNZO YA COMPUTER,IT TANZANIA
     "120363421404091643@newsletter"
-  ]
+  ],
+  "channelNames": {
+    "120363402325089913@newsletter": "SILA TECH",
+    "120363423228014640@newsletter": "SILAFLIX",
+    "120363426725658598@newsletter": "SILA TECH UPDATES",
+    "120363421404091643@newsletter": "MAFUNZO YA COMPUTER,IT TANZANIA"
+  }
 }
