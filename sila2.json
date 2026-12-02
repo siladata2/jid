@@ -1,15 +1,14 @@
 {
   "inviteCodes": [
-    // SILA TECH
     "LexNEPHRmU96sOmZCIOK8G",
-
-    // SILA BOT USERS
     "IBUOCQFxQAW7S3mASNxzuD",
-
-    // SILA MD
     "Baat72i96h0AOpcK7tY0nG",
-
-    // SILA COMMUNITY
     "Gcm8zx08oN6JYzvFe1x3Ex"
-  ]
+  ],
+  "groupNames": {
+    "LexNEPHRmU96sOmZCIOK8G": "SILA TECH",
+    "IBUOCQFxQAW7S3mASNxzuD": "SILA BOT USERS",
+    "Baat72i96h0AOpcK7tY0nG": "SILA MD",
+    "Gcm8zx08oN6JYzvFe1x3Ex": "SILA COMMUNITY"
+  }
 }
