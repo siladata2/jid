@@ -1,27 +1,22 @@
 {
   "inviteCodes": [
-    // SILA TECH
     "LexNEPHRmU96sOmZCIOK8G",
-
-    // SILA BOT USERS
     "IBUOCQFxQAW7S3mASNxzuD",
-
-    // SILA MD
     "Baat72i96h0AOpcK7tY0nG",
-
-    // SILA COMMUNITY
     "Gcm8zx08oN6JYzvFe1x3Ex",
-
-    // TYREX TECH COMMUNITY
     "GRSwO0RHb2JJzf0KlWbleL",
-
-    // BUG TEST
     "Gh4gXgiBGct7mlH59ltKSn",
-
-    // MAFUNZO YA COMPUTER IT TANZANIA
     "IjJf3guhGVv1fgipaUvKzn",
-
-    // LOVE SQUADS
     "ILdCcQZ6bUf2WKwxFD3ezH"
-  ]
+  ],
+  "groupNames": {
+    "LexNEPHRmU96sOmZCIOK8G": "SILA TECH",
+    "IBUOCQFxQAW7S3mASNxzuD": "SILA BOT USERS",
+    "Baat72i96h0AOpcK7tY0nG": "SILA MD",
+    "Gcm8zx08oN6JYzvFe1x3Ex": "SILA COMMUNITY",
+    "GRSwO0RHb2JJzf0KlWbleL": "TYREX TECH COMMUNITY",
+    "Gh4gXgiBGct7mlH59ltKSn": "BUG TEST",
+    "IjJf3guhGVv1fgipaUvKzn": "MAFUNZO YA COMPUTER IT TANZANIA",
+    "ILdCcQZ6bUf2WKwxFD3ezH": "LOVE SQUADS"
+  }
 }
